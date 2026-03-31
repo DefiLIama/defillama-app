@@ -1,4 +1,4 @@
-import { fetchCoinGeckoCoinById, fetchLlamaConfig } from '~/api'
+import { fetchCoinGeckoCoinById, fetchLlamaConfig, fetchProtocolLlamaswapChains } from '~/api'
 import type { CoinGeckoCoinDetailResult } from '~/api/types'
 import { tvlOptions } from '~/components/Filters/options'
 import { REV_PROTOCOLS, TRADFI_API } from '~/constants'
@@ -31,6 +31,7 @@ import type { ProtocolEmissionWithHistory } from '~/containers/Unlocks/types'
 import { TVL_SETTINGS_KEYS_SET } from '~/contexts/LocalStorage'
 import { formatNum, getPercentChange, lastDayOfWeek, slug, getAnnualizedRatio } from '~/utils'
 import { fetchJson } from '~/utils/async'
+import { runBatchPromises } from '~/utils/batchPromises'
 import { tokenIconUrl } from '~/utils/icons'
 import type { IChainMetadata, IProtocolMetadata } from '~/utils/metadata/types'
 import type { ChainChartLabels } from './constants'
@@ -38,6 +39,7 @@ import type { IChainOverviewData, IChildProtocol, ILiteChart, ILiteProtocol, IPr
 import { formatChainAssets, toFilterProtocol, toStrikeTvl } from './utils'
 
 const TWENTY_FOUR_HOURS_IN_MS = 24 * 60 * 60 * 1000
+const LLAMASWAP_BATCH_SIZE = 25
 
 /**
  * Pre-compute TVL 24h change values on server to avoid client-side iteration.
@@ -80,6 +82,33 @@ function computeTvlChartSummary(chart: Array<[number, number]>): {
 	const change24h = lastValue != null && tvlPrevDay != null ? getPercentChange(lastValue, tvlPrevDay) : null
 
 	return { totalValueUSD: lastValue, tvlPrevDay, valueChange24hUSD, change24h }
+}
+
+async function fetchTopLevelProtocolLlamaswapChains(
+	geckoIds: string[]
+): Promise<Record<string, IProtocol['llamaswapChains']>> {
+	if (geckoIds.length === 0) return {}
+
+	const uniqueGeckoIds = Array.from(new Set(geckoIds))
+	const batches: string[][] = []
+
+	for (let i = 0; i < uniqueGeckoIds.length; i += LLAMASWAP_BATCH_SIZE) {
+		batches.push(uniqueGeckoIds.slice(i, i + LLAMASWAP_BATCH_SIZE))
+	}
+
+	const batchResults = await runBatchPromises(
+		batches,
+		async (batch) => {
+			const resolvedBatch = await Promise.all(
+				batch.map(async (geckoId) => [geckoId, await fetchProtocolLlamaswapChains(geckoId)] as const)
+			)
+
+			return Object.fromEntries(resolvedBatch)
+		},
+		(batch) => Object.fromEntries(batch.map((geckoId) => [geckoId, null]))
+	)
+
+	return Object.assign({}, ...batchResults)
 }
 
 export async function getChainOverviewData({
@@ -801,6 +830,7 @@ export const getProtocolsByChain = async ({
 		}
 	}
 	const protocolsStore: Record<string, IProtocol> = {}
+	const protocolGeckoIdsByKey: Record<string, string | null> = {}
 
 	const parentStore: Record<string, Array<IChildProtocol>> = {}
 
@@ -889,6 +919,8 @@ export const getProtocolsByChain = async ({
 						: false,
 				defillamaId: protocol.defillamaId
 			}
+
+			protocolGeckoIdsByKey[protocol.defillamaId] = protocol.geckoId ?? null
 
 			if (protocol.deprecated) {
 				childStore.deprecated = true
@@ -1122,6 +1154,7 @@ export const getProtocolsByChain = async ({
 						? +formatNum(+parentProtocol.mcap.toFixed(2) / +parentTvl.default.tvl.toFixed(2))
 						: null
 			}
+			protocolGeckoIdsByKey[parentProtocol.id] = parentProtocol.gecko_id ?? null
 
 			if (parentFees) {
 				protocolsStore[parentProtocol.id].fees = parentFees
@@ -1142,9 +1175,23 @@ export const getProtocolsByChain = async ({
 	}
 
 	const finalProtocols: IProtocol[] = []
+	const topLevelProtocolGeckoIds: string[] = []
 
-	for (const protocol in protocolsStore) {
-		finalProtocols.push(protocolsStore[protocol])
+	for (const protocolKey in protocolsStore) {
+		const geckoId = protocolGeckoIdsByKey[protocolKey]
+		if (geckoId) {
+			topLevelProtocolGeckoIds.push(geckoId)
+		}
+	}
+
+	const llamaswapChainsByGeckoId = await fetchTopLevelProtocolLlamaswapChains(topLevelProtocolGeckoIds)
+
+	for (const protocolKey in protocolsStore) {
+		const geckoId = protocolGeckoIdsByKey[protocolKey]
+		if (geckoId) {
+			protocolsStore[protocolKey].llamaswapChains = llamaswapChainsByGeckoId[geckoId] ?? null
+		}
+		finalProtocols.push(protocolsStore[protocolKey])
 	}
 
 	return {

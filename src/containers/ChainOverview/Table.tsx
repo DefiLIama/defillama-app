@@ -14,6 +14,7 @@ import { useRouter } from 'next/router'
 import { startTransition, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { Bookmark } from '~/components/Bookmark'
 import { CSVDownloadButton } from '~/components/ButtonStyled/CsvButton'
+import { BuyOnLlamaswap } from '~/components/BuyOnLlamaswap'
 import { TVLRange } from '~/components/Filters/TVLRange'
 import { Icon } from '~/components/Icon'
 import { BasicLink } from '~/components/Link'
@@ -315,7 +316,7 @@ const ChainProtocolsTableInner = ({
 			const newColumns = Object.fromEntries(
 				columnOptions.map((column) => [
 					column.key,
-					['name', 'category'].includes(column.key) ? true : column[key] === newState
+					['name', 'buy', 'category'].includes(column.key) ? true : column[key] === newState
 				])
 			)
 
@@ -438,6 +439,7 @@ function isTableFilterState(value: string | null): value is TableFilterState {
 
 const columnOptions = [
 	{ name: 'Name', key: 'name' },
+	{ name: 'Buy', key: 'buy' },
 	{ name: 'Category', key: 'category' },
 	{ name: 'TVL', key: 'tvl', category: TABLE_CATEGORIES.TVL },
 	{ name: 'TVL 1d change', key: 'change_1d', category: TABLE_CATEGORIES.TVL, period: TABLE_PERIODS.ONE_DAY },
@@ -612,6 +614,22 @@ const columns = [
 			)
 		},
 		size: 240
+	}),
+	columnHelper.accessor('llamaswapChains', {
+		id: 'buy',
+		header: 'Buy',
+		enableSorting: false,
+		cell: ({ getValue, row }) =>
+			row.depth > 0 ? null : (
+				<span className="flex justify-end">
+					<BuyOnLlamaswap chains={getValue()} />
+				</span>
+			),
+		size: 90,
+		meta: {
+			align: 'end',
+			csvHeader: 'Buy'
+		}
 	}),
 	columnHelper.accessor('category', {
 		id: 'category',
@@ -1125,6 +1143,7 @@ const columns = [
 ]
 const defaultColumns = JSON.stringify({
 	name: true,
+	buy: true,
 	category: true,
 	tvl: true,
 	change_1d: true,

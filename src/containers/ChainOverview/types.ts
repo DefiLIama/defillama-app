@@ -1,3 +1,4 @@
+import type { LlamaswapChain } from '~/api/types'
 import type { RawRaise } from '~/containers/Raises/api.types'
 import { TVL_SETTINGS } from '~/contexts/LocalStorage'
 import type { IChainMetadata } from '~/utils/metadata/types'
@@ -203,6 +204,7 @@ export interface IChildProtocol {
 		totalAllTime: number | null
 	}
 	deprecated?: boolean
+	llamaswapChains?: LlamaswapChain[] | null
 }
 
 export interface IProtocol extends IChildProtocol {
